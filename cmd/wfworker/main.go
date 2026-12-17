@@ -29,13 +29,19 @@ func main() {
 	if err := registerWithRetry(ctx, c, worker); err != nil {
 		log.Fatal(err)
 	}
+	sem := make(chan struct{}, worker.Concurrency)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		default:
 		}
-		claims, err := c.Claim(ctx, *id, worker.Capabilities, *concurrency, *lease)
+		available := cap(sem) - len(sem)
+		if available == 0 {
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		claims, err := c.Claim(ctx, *id, worker.Capabilities, available, *lease)
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -44,7 +50,8 @@ func main() {
 			continue
 		}
 		for _, claim := range claims {
-			go execute(ctx, c, claim, *lease)
+			sem <- struct{}{}
+			go func() { defer func() { <-sem }(); execute(ctx, c, claim, *lease) }()
 		}
 	}
 }
@@ -74,6 +81,31 @@ func registerWithRetry(ctx context.Context, c *client.Client, worker workflow.Wo
 	}
 }
 func execute(ctx context.Context, c *client.Client, claim workflow.Claim, lease time.Duration) {
+	leaseCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stopRenew := make(chan struct{})
+	defer close(stopRenew)
+	go func() {
+		interval := lease / 3
+		if interval < 10*time.Millisecond {
+			interval = 10 * time.Millisecond
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopRenew:
+				return
+			case <-leaseCtx.Done():
+				return
+			case <-ticker.C:
+				if err := c.Renew(leaseCtx, claim, lease); err != nil {
+					log.Printf("lease renewal for %s/%s stopped: %v", claim.ExecutionID, claim.Task.ID, err)
+					return
+				}
+			}
+		}
+	}()
 	handler, ok := map[string]func(context.Context, workflow.TaskInstance) ([]byte, error){"echo": func(_ context.Context, t workflow.TaskInstance) ([]byte, error) { return t.Input, nil }, "sleep": func(ctx context.Context, _ workflow.TaskInstance) ([]byte, error) {
 		select {
 		case <-ctx.Done():
