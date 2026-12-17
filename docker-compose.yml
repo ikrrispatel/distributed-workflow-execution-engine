@@ -1,0 +1,42 @@
+name: project006-workflow
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: workflow
+      POSTGRES_USER: workflow
+      POSTGRES_PASSWORD: workflow-local-only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U workflow -d workflow"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    ports: ["127.0.0.1:55432:5432"]
+  workflowd:
+    build: .
+    command: ["-addr=:8080", "-database-url=postgres://workflow:workflow-local-only@postgres:5432/workflow?sslmode=disable"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    ports: ["127.0.0.1:18080:8080"]
+  scheduler-a:
+    build: .
+    entrypoint: ["/usr/local/bin/wfscheduler"]
+    command: ["-database-url=postgres://workflow:workflow-local-only@postgres:5432/workflow?sslmode=disable"]
+    depends_on:
+      postgres: {condition: service_healthy}
+  scheduler-b:
+    build: .
+    entrypoint: ["/usr/local/bin/wfscheduler"]
+    command: ["-database-url=postgres://workflow:workflow-local-only@postgres:5432/workflow?sslmode=disable"]
+    depends_on:
+      postgres: {condition: service_healthy}
+  worker-a:
+    build: .
+    entrypoint: ["/usr/local/bin/wfworker"]
+    command: ["-server=http://workflowd:8080", "-id=worker-a", "-concurrency=2"]
+    depends_on: [workflowd]
+  worker-b:
+    build: .
+    entrypoint: ["/usr/local/bin/wfworker"]
+    command: ["-server=http://workflowd:8080", "-id=worker-b", "-concurrency=2"]
+    depends_on: [workflowd]

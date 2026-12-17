@@ -1,0 +1,112 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/ikrrispatel/distributed-workflow-execution-engine/internal/client"
+	"github.com/ikrrispatel/distributed-workflow-execution-engine/internal/workflow"
+)
+
+func main() {
+	base := flag.String("server", "http://127.0.0.1:8080", "workflowd URL")
+	id := flag.String("id", "worker-1", "worker identity")
+	caps := flag.String("capabilities", "", "comma-separated capabilities")
+	concurrency := flag.Int("concurrency", 1, "claim batch size")
+	lease := flag.Duration("lease", 10*time.Second, "lease duration")
+	flag.Parse()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	c := client.New(*base)
+	worker := workflow.Worker{ID: *id, Concurrency: *concurrency, Capabilities: split(*caps)}
+	if err := registerWithRetry(ctx, c, worker); err != nil {
+		log.Fatal(err)
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+		claims, err := c.Claim(ctx, *id, worker.Capabilities, *concurrency, *lease)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if len(claims) == 0 {
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		for _, claim := range claims {
+			go execute(ctx, c, claim, *lease)
+		}
+	}
+}
+
+func registerWithRetry(ctx context.Context, c *client.Client, worker workflow.Worker) error {
+	var last error
+	for attempt := 0; ; attempt++ {
+		if err := c.RegisterWorker(ctx, worker); err == nil {
+			return nil
+		} else {
+			last = err
+		}
+		backoff := 50 * time.Millisecond
+		for i := 0; i < attempt && backoff < time.Second; i++ {
+			backoff *= 2
+		}
+		if backoff > time.Second {
+			backoff = time.Second
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("worker registration: %w (last error: %v)", ctx.Err(), last)
+		case <-timer.C:
+		}
+	}
+}
+func execute(ctx context.Context, c *client.Client, claim workflow.Claim, lease time.Duration) {
+	handler, ok := map[string]func(context.Context, workflow.TaskInstance) ([]byte, error){"echo": func(_ context.Context, t workflow.TaskInstance) ([]byte, error) { return t.Input, nil }, "sleep": func(ctx context.Context, _ workflow.TaskInstance) ([]byte, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+			return []byte(`{"slept":true}`), nil
+		}
+	}, "flaky": func(_ context.Context, _ workflow.TaskInstance) ([]byte, error) {
+		return nil, errors.New("controlled flaky failure")
+	}}[claim.Task.Handler]
+	if !ok {
+		_ = c.Fail(ctx, claim, fmt.Sprintf("handler %q not registered", claim.Task.Handler), false)
+		return
+	}
+	out, err := handler(ctx, claim.Task)
+	if err == nil {
+		if e := c.Complete(ctx, claim, out); e != nil {
+			log.Printf("stale completion rejected: %v", e)
+		}
+	} else {
+		_ = c.Fail(ctx, claim, err.Error(), true)
+	}
+}
+func split(v string) []string {
+	if v == "" {
+		return nil
+	}
+	parts := strings.Split(v, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}

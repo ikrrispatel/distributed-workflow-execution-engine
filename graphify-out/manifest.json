@@ -1,0 +1,266 @@
+{
+  ".github/workflows/ci.yml": {
+    "mtime": 1797521214.0944223,
+    "seen": 1797521255.935553,
+    "ast_hash": "0b414d12ebe73efa128290f54f5eaf76",
+    "semantic_hash": ""
+  },
+  ".projectforge/quality.json": {
+    "mtime": 1797519979.1370714,
+    "seen": 1797521255.9355562,
+    "ast_hash": "032c22e0f9005eca82992f7924118598",
+    "semantic_hash": ""
+  },
+  "cmd/faulttrial/main.go": {
+    "mtime": 1797521175.133119,
+    "seen": 1797521255.9355588,
+    "ast_hash": "416cf2ae1221dd2a5665f0822f685295",
+    "semantic_hash": ""
+  },
+  "cmd/wfctl/main.go": {
+    "mtime": 1797520670.1124833,
+    "seen": 1797521255.9355588,
+    "ast_hash": "f8ca60a30481b8fcdda0d1fb5d928382",
+    "semantic_hash": ""
+  },
+  "cmd/wfscheduler/main.go": {
+    "mtime": 1797520670.1125145,
+    "seen": 1797521255.93556,
+    "ast_hash": "97830e73d676ce8315ac5109866acf40",
+    "semantic_hash": ""
+  },
+  "cmd/wfworker/main.go": {
+    "mtime": 1797521647.8083866,
+    "seen": 1797521844.2273438,
+    "ast_hash": "cf753daef0acb896ffbb5ba034df0fa9",
+    "semantic_hash": ""
+  },
+  "cmd/workflowd/main.go": {
+    "mtime": 1797520670.112821,
+    "seen": 1797521255.935562,
+    "ast_hash": "bf88c3c110d286c90a55f6a163f95e87",
+    "semantic_hash": ""
+  },
+  "docker-compose.yml": {
+    "mtime": 1797520666.976758,
+    "seen": 1797521255.935562,
+    "ast_hash": "cd0101182d1ff3a7d899f13130fb1743",
+    "semantic_hash": ""
+  },
+  "examples/parallel-fan-in.json": {
+    "mtime": 1797520638.349943,
+    "seen": 1797521255.935563,
+    "ast_hash": "914d3d8af03e8e25b8d2f4c0f82243cb",
+    "semantic_hash": ""
+  },
+  "go.mod": {
+    "mtime": 1797521221.8845694,
+    "seen": 1797521255.935564,
+    "ast_hash": "fde6504cd9023353550c91134faceae9",
+    "semantic_hash": ""
+  },
+  "internal/api/server.go": {
+    "mtime": 1797521181.405223,
+    "seen": 1797521255.935564,
+    "ast_hash": "eb98820542a3c4888847fbcd8b4435f1",
+    "semantic_hash": ""
+  },
+  "internal/api/server_test.go": {
+    "mtime": 1797520751.4051192,
+    "seen": 1797521255.935565,
+    "ast_hash": "62042967336001ee08d473b0bf179148",
+    "semantic_hash": ""
+  },
+  "internal/client/client.go": {
+    "mtime": 1797520670.112998,
+    "seen": 1797521255.9355662,
+    "ast_hash": "31dc7e2c158fabf664cee735f5ee92c4",
+    "semantic_hash": ""
+  },
+  "internal/engine/engine.go": {
+    "mtime": 1797520458.4919195,
+    "seen": 1797521255.9355662,
+    "ast_hash": "ce6a9fd305be59231db75caed1e0b922",
+    "semantic_hash": ""
+  },
+  "internal/engine/engine_test.go": {
+    "mtime": 1797520458.4914865,
+    "seen": 1797521255.9355671,
+    "ast_hash": "5c2d9514b116ec9c43413958e5b86fe3",
+    "semantic_hash": ""
+  },
+  "internal/store/claim_bench_test.go": {
+    "mtime": 1797520802.4094276,
+    "seen": 1797521255.9355679,
+    "ast_hash": "2a5316ca928ee9c060f95240784532b3",
+    "semantic_hash": ""
+  },
+  "internal/store/memory.go": {
+    "mtime": 1797520513.2425237,
+    "seen": 1797521255.9355679,
+    "ast_hash": "6006d704ad2a8c12b6cb18fefa8abc5a",
+    "semantic_hash": ""
+  },
+  "internal/store/memory_test.go": {
+    "mtime": 1797520720.9467247,
+    "seen": 1797521255.9355688,
+    "ast_hash": "6d9205183df7740adde12fb80242716c",
+    "semantic_hash": ""
+  },
+  "internal/store/postgres.go": {
+    "mtime": 1797521564.0916152,
+    "seen": 1797521844.227565,
+    "ast_hash": "c8352c6f662529473da0976be83d0ba3",
+    "semantic_hash": ""
+  },
+  "internal/store/store.go": {
+    "mtime": 1797520349.6158948,
+    "seen": 1797521255.93557,
+    "ast_hash": "aade78bf72004d9b3e381ca841498937",
+    "semantic_hash": ""
+  },
+  "internal/workflow/graph.go": {
+    "mtime": 1797520349.615868,
+    "seen": 1797521255.935571,
+    "ast_hash": "5db78e0c69c7305e7435b39db31484fa",
+    "semantic_hash": ""
+  },
+  "internal/workflow/graph_bench_test.go": {
+    "mtime": 1797520802.4098432,
+    "seen": 1797521255.935572,
+    "ast_hash": "45e823019426a801205465042d90d079",
+    "semantic_hash": ""
+  },
+  "internal/workflow/graph_test.go": {
+    "mtime": 1797520381.939786,
+    "seen": 1797521255.935572,
+    "ast_hash": "5f0466343c42cfc4e5d707a662b4937e",
+    "semantic_hash": ""
+  },
+  "internal/workflow/machine.go": {
+    "mtime": 1797520349.615899,
+    "seen": 1797521255.935573,
+    "ast_hash": "b51ed96f19534d3e07128c5aa6c131df",
+    "semantic_hash": ""
+  },
+  "internal/workflow/replay.go": {
+    "mtime": 1797520349.6158977,
+    "seen": 1797521255.935573,
+    "ast_hash": "aa9b994a44ba41ba26eb2982ce9d1ba8",
+    "semantic_hash": ""
+  },
+  "internal/workflow/replay_test.go": {
+    "mtime": 1797520720.9454112,
+    "seen": 1797521255.935574,
+    "ast_hash": "890595b05101c43078d1e2e4865a0a3b",
+    "semantic_hash": ""
+  },
+  "internal/workflow/scheduler.go": {
+    "mtime": 1797520349.6158922,
+    "seen": 1797521255.935575,
+    "ast_hash": "0c45024c6104bbe107232be013822430",
+    "semantic_hash": ""
+  },
+  "internal/workflow/types.go": {
+    "mtime": 1797520513.2207139,
+    "seen": 1797521255.935575,
+    "ast_hash": "7c137bc0fa9051c01c8679af1d1e4836",
+    "semantic_hash": ""
+  },
+  ".projectforge/DECISIONS.md": {
+    "mtime": 1797519979.1040099,
+    "seen": 1797521255.935576,
+    "ast_hash": "703a61667bfa15ec481d1fe2a21e559b",
+    "semantic_hash": ""
+  },
+  ".projectforge/MILESTONES.md": {
+    "mtime": 1797521836.810379,
+    "seen": 1797521844.227746,
+    "ast_hash": "6df7383da0c64c2f3df920cb7904e6a4",
+    "semantic_hash": ""
+  },
+  ".projectforge/PLAN.md": {
+    "mtime": 1797519979.0856133,
+    "seen": 1797521255.9355772,
+    "ast_hash": "1ff7d2d828d44e00b70b35fb58bee576",
+    "semantic_hash": ""
+  },
+  ".projectforge/STATUS.md": {
+    "mtime": 1797521836.8295565,
+    "seen": 1797521844.227763,
+    "ast_hash": "4105198cf5bb820e5029bd5506bfa012",
+    "semantic_hash": ""
+  },
+  "AGENTS.md": {
+    "mtime": 1797519207.733236,
+    "seen": 1797521255.935578,
+    "ast_hash": "a08ad972ac635a776f21b3e6d54f3343",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1797521772.1456838,
+    "seen": 1797521844.227778,
+    "ast_hash": "7d9d278b9a98e443f4243cf77ac3b085",
+    "semantic_hash": ""
+  },
+  "docs/architecture.md": {
+    "mtime": 1797519979.219025,
+    "seen": 1797521255.93558,
+    "ast_hash": "70efcd3fb61a36161c337b2fa2f95d15",
+    "semantic_hash": ""
+  },
+  "docs/interview-notes.md": {
+    "mtime": 1797521087.6113625,
+    "seen": 1797521255.93558,
+    "ast_hash": "ac9d695c1eecef4d910d43d3dd388608",
+    "semantic_hash": ""
+  },
+  "docs/threat-model.md": {
+    "mtime": 1797521087.5903957,
+    "seen": 1797521255.935581,
+    "ast_hash": "62d17c7fe4727a841a75319f2017b487",
+    "semantic_hash": ""
+  },
+  "references/LICENSE_REVIEW.md": {
+    "mtime": 1797519979.153557,
+    "seen": 1797521255.935582,
+    "ast_hash": "ec3c7a356621b3ded2a19f948fc64348",
+    "semantic_hash": ""
+  },
+  "references/REFERENCE_ANALYSIS.md": {
+    "mtime": 1797519979.1697876,
+    "seen": 1797521255.935582,
+    "ast_hash": "58a378b700efe952b0e35055a3568a5a",
+    "semantic_hash": ""
+  },
+  "reports/benchmarks/2026-12-17.md": {
+    "mtime": 1797521087.70162,
+    "seen": 1797521255.9355829,
+    "ast_hash": "63449c93f7cb53f79e173042957aa2af",
+    "semantic_hash": ""
+  },
+  "reports/fault-trials/2026-12-17-seed-20261217.md": {
+    "mtime": 1797521087.6610358,
+    "seen": 1797521255.9355829,
+    "ast_hash": "850de33bf271ac0f2e0ace0ff2c8d7fe",
+    "semantic_hash": ""
+  },
+  "reports/resume-evidence.md": {
+    "mtime": 1797521087.7150512,
+    "seen": 1797521255.935584,
+    "ast_hash": "a55f64b59f0d8f411b5703e413dcff46",
+    "semantic_hash": ""
+  },
+  "internal/store/postgres_test.go": {
+    "mtime": 1797521540.4866607,
+    "seen": 1797521844.227566,
+    "ast_hash": "fb1083bdb8ed45aa42080dd449869f42",
+    "semantic_hash": ""
+  },
+  "reports/integration/2026-12-17-local-multiprocess.md": {
+    "mtime": 1797521766.4206781,
+    "seen": 1797521844.227896,
+    "ast_hash": "4d32311340b8d2030b23771dad5e3106",
+    "semantic_hash": ""
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "parallel-fan-in",
+  "version": "1",
+  "tasks": [
+    {"id": "extract-a", "handler": "echo", "priority": 5, "input": {"partition": "a"}},
+    {"id": "extract-b", "handler": "echo", "priority": 5, "input": {"partition": "b"}},
+    {"id": "join", "handler": "echo", "depends_on": ["extract-a", "extract-b"], "input": {"operation": "join"}}
+  ]
+}

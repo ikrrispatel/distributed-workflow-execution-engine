@@ -1,0 +1,12 @@
+.DS_Store
+/bin/
+/dist/
+*.prof
+.env
+.env.*
+!.env.example
+.serena/
+graphify-out/cache/
+graphify-out/graph.html
+graphify-out/.graphify_*
+graphify-out/GRAPH_REPORT.md
