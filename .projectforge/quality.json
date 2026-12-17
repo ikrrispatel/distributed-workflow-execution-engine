@@ -9,7 +9,19 @@
     "Exercise multiple worker and scheduler processes with failure recovery evidence.",
     "Provide reproducible tests, benchmarks, security scans, documentation, and release evidence."
   ],
-  "evidence": {},
+  "evidence": {
+    "acceptance": {"status": "pass", "path": "README.md; docs/architecture.md", "result": "Core DAG, state, lease, recovery, API, and process-level acceptance evidence recorded."},
+    "reference_analysis": {"status": "pass", "path": "references/REFERENCE_ANALYSIS.md", "result": "Vault references and required alternatives compared with differentiation matrix."},
+    "license_review": {"status": "pass", "path": "references/LICENSE_REVIEW.md", "result": "Upstream licenses and no-copy provenance recorded."},
+    "dependencies": {"status": "pass", "path": "go.mod; go.sum", "result": "Pinned pgx dependency graph resolved; Trivy and govulncheck clean."},
+    "tests": {"status": "pass", "path": "internal/*/*_test.go", "result": "go test and race tests pass; PostgreSQL fencing integration passes when PROJECT006_DATABASE_URL is configured."},
+    "security": {"status": "pass", "path": "docs/threat-model.md; .github/workflows/ci.yml", "result": "Gitleaks, Semgrep, Trivy, and govulncheck pass; deployment limitations remain documented."},
+    "benchmarks": {"status": "pass", "path": "reports/benchmarks/2026-12-17.md", "result": "DAG validation and in-memory claim microbenchmarks recorded with hardware and limitations."},
+    "review": {"status": "pending", "path": "reports/review/", "result": "Independent review in progress."},
+    "documentation": {"status": "pass", "path": "README.md; docs/; reports/resume-evidence.md", "result": "Architecture, security, recovery, interview, benchmark, and resume evidence documented."},
+    "ci": {"status": "pass", "path": ".github/workflows/ci.yml", "result": "Least-privilege CI with SHA-pinned actions, Go checks, race tests, fault trial, and secret scan."},
+    "domain_validation": {"status": "pass", "path": "reports/integration/2026-12-17-local-multiprocess.md; reports/fault-trials/2026-12-17-seed-20261217.md", "result": "Separate-process PostgreSQL recovery and seeded offline fault evidence recorded."}
+  },
   "critical_findings": [],
   "publication_approval": {"status": "pending", "basis": "Standing authorization applies only after the exact release passes the publication gate."}
 }
