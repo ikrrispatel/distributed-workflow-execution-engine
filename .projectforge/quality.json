@@ -1,9 +1,15 @@
 {
-  "stage": "mvp",
-  "domain": "classify-before-implementation",
-  "complexity": "focused",
-  "acceptance_criteria": [],
+  "stage": "advanced",
+  "domain": "distributed-systems/backend-engineering",
+  "complexity": "flagship",
+  "acceptance_criteria": [
+    "Reject invalid workflow DAGs and discover ready tasks deterministically.",
+    "Persist versioned task state and replay immutable execution events.",
+    "Coordinate workers with leases, heartbeats, fencing tokens, retries, and idempotent completion.",
+    "Exercise multiple worker and scheduler processes with failure recovery evidence.",
+    "Provide reproducible tests, benchmarks, security scans, documentation, and release evidence."
+  ],
   "evidence": {},
   "critical_findings": [],
-  "publication_approval": {"status": "pending"}
+  "publication_approval": {"status": "pending", "basis": "Standing authorization applies only after the exact release passes the publication gate."}
 }
