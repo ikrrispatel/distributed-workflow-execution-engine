@@ -1,0 +1,9 @@
+{
+  "stage": "mvp",
+  "domain": "classify-before-implementation",
+  "complexity": "focused",
+  "acceptance_criteria": [],
+  "evidence": {},
+  "critical_findings": [],
+  "publication_approval": {"status": "pending"}
+}
