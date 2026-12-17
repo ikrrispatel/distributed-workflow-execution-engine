@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -19,20 +20,43 @@ type Server struct {
 	Engine  *engine.Engine
 	Store   store.Store
 	MaxBody int64
+	Token   string
 }
 
 func New(e *engine.Engine) *Server { return &Server{Engine: e, Store: e.Store, MaxBody: 1 << 20} }
+func NewWithToken(e *engine.Engine, token string) *Server {
+	s := New(e)
+	s.Token = token
+	return s
+}
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.health)
 	mux.HandleFunc("/metrics", s.metrics)
 	mux.HandleFunc("/v1/definitions", s.definitions)
 	mux.HandleFunc("/v1/workflows", s.workflows)
+	mux.HandleFunc("/v1/workflows/", s.workflowByID)
 	mux.HandleFunc("/v1/workers/register", s.registerWorker)
 	mux.HandleFunc("/v1/workers/heartbeat", s.heartbeat)
 	mux.HandleFunc("/v1/tasks/claim", s.claim)
 	mux.HandleFunc("/v1/tasks/", s.taskMutation)
-	return requestLimit(mux, s.MaxBody)
+	return requestLimit(s.authenticate(mux), s.MaxBody)
+}
+func (s *Server) authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" || s.Token == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		const prefix = "Bearer "
+		provided := r.Header.Get("Authorization")
+		if len(provided) < len(prefix) || !strings.EqualFold(provided[:len(prefix)], prefix) || subtle.ConstantTimeCompare([]byte(provided[len(prefix):]), []byte(s.Token)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="workflowd"`)
+			errorJSON(w, http.StatusUnauthorized, errors.New("authentication required"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 func requestLimit(next http.Handler, max int64) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +74,7 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 }
 func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-	payload := []byte("workflow_claims_total " + itoa(s.Engine.Metrics.Claims.Load()) + "\nworkflow_successes_total " + itoa(s.Engine.Metrics.Successes.Load()) + "\nworkflow_failures_total " + itoa(s.Engine.Metrics.Failures.Load()) + "\nworkflow_recoveries_total " + itoa(s.Engine.Metrics.Recoveries.Load()) + "\nworkflow_stale_completions_total " + itoa(s.Engine.Metrics.StaleCompletions.Load()) + "\n")
+	payload := []byte("workflow_claims_total " + itoa(s.Engine.Metrics.Claims.Load()) + "\nworkflow_successes_total " + itoa(s.Engine.Metrics.Successes.Load()) + "\nworkflow_failures_total " + itoa(s.Engine.Metrics.Failures.Load()) + "\nworkflow_recoveries_total " + itoa(s.Engine.Metrics.Recoveries.Load()) + "\nworkflow_stale_completions_total " + itoa(s.Engine.Metrics.StaleCompletions.Load()) + "\nworkflow_persistence_errors_total " + itoa(s.Engine.Metrics.PersistenceErrors.Load()) + "\n")
 	http.ServeContent(w, r, "metrics", time.Now(), bytes.NewReader(payload))
 }
 func (s *Server) definitions(w http.ResponseWriter, r *http.Request) {

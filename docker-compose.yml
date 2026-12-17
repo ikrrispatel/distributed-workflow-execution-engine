@@ -15,6 +15,8 @@ services:
   workflowd:
     build: .
     command: ["-addr=:8080", "-database-url=postgres://workflow:workflow-local-only@postgres:5432/workflow?sslmode=disable"]
+    environment:
+      WORKFLOW_API_TOKEN: ${WORKFLOW_API_TOKEN:-}
     depends_on:
       postgres: {condition: service_healthy}
     ports: ["127.0.0.1:18080:8080"]
@@ -34,9 +36,13 @@ services:
     build: .
     entrypoint: ["/usr/local/bin/wfworker"]
     command: ["-server=http://workflowd:8080", "-id=worker-a", "-concurrency=2"]
+    environment:
+      WORKFLOW_API_TOKEN: ${WORKFLOW_API_TOKEN:-}
     depends_on: [workflowd]
   worker-b:
     build: .
     entrypoint: ["/usr/local/bin/wfworker"]
     command: ["-server=http://workflowd:8080", "-id=worker-b", "-concurrency=2"]
+    environment:
+      WORKFLOW_API_TOKEN: ${WORKFLOW_API_TOKEN:-}
     depends_on: [workflowd]

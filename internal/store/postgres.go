@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/ikrrispatel/distributed-workflow-execution-engine/internal/workflow"
@@ -46,8 +47,17 @@ func (s *PostgresStore) RegisterDefinition(ctx context.Context, d workflow.Workf
 		return err
 	}
 	b, _ := json.Marshal(d)
-	_, err := s.db.ExecContext(ctx, `INSERT INTO workflow_definitions(name,version,definition) VALUES($1,$2,$3) ON CONFLICT(name,version) DO UPDATE SET definition=EXCLUDED.definition`, d.Name, d.Version, b)
-	return err
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO workflow_definitions(name,version,definition) VALUES($1,$2,$3) ON CONFLICT(name,version) DO NOTHING`, d.Name, d.Version, b); err != nil {
+		return err
+	}
+	var existing []byte
+	if err := s.db.QueryRowContext(ctx, `SELECT definition FROM workflow_definitions WHERE name=$1 AND version=$2`, d.Name, d.Version).Scan(&existing); err != nil {
+		return err
+	}
+	if !jsonEqual(existing, b) {
+		return workflow.ErrConflict
+	}
+	return nil
 }
 
 func (s *PostgresStore) Submit(ctx context.Context, id string, d workflow.WorkflowDefinition, key string, now time.Time) (*workflow.Execution, error) {
@@ -59,27 +69,36 @@ func (s *PostgresStore) Submit(ctx context.Context, id string, d workflow.Workfl
 		return nil, err
 	}
 	defer tx.Rollback()
-	if key != "" {
-		var existing string
-		err = tx.QueryRowContext(ctx, `SELECT id FROM workflow_instances WHERE idempotency_key=$1`, key).Scan(&existing)
-		if err == nil {
-			return s.getExecutionTx(ctx, tx, existing)
-		}
-		if err != sql.ErrNoRows {
-			return nil, err
-		}
-	}
 	if id == "" {
 		id = newID()
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO workflow_definitions(name,version,definition) VALUES($1,$2,$3) ON CONFLICT(name,version) DO NOTHING`, d.Name, d.Version, mustJSON(d))
+	definitionBytes := mustJSON(d)
+	_, err = tx.ExecContext(ctx, `INSERT INTO workflow_definitions(name,version,definition) VALUES($1,$2,$3) ON CONFLICT(name,version) DO NOTHING`, d.Name, d.Version, definitionBytes)
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO workflow_instances(id,definition_name,definition_version,state,idempotency_key,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$6)`, id, d.Name, d.Version, workflow.WorkflowRunning, nullable(key), now)
+	var storedDefinition []byte
+	if err = tx.QueryRowContext(ctx, `SELECT definition FROM workflow_definitions WHERE name=$1 AND version=$2`, d.Name, d.Version).Scan(&storedDefinition); err != nil {
+		return nil, err
+	}
+	if !jsonEqual(storedDefinition, definitionBytes) {
+		return nil, workflow.ErrConflict
+	}
+	var insertedID string
+	err = tx.QueryRowContext(ctx, `INSERT INTO workflow_instances(id,definition_name,definition_version,state,idempotency_key,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$6) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`, id, d.Name, d.Version, workflow.WorkflowRunning, nullable(key), now).Scan(&insertedID)
+	if err == sql.ErrNoRows {
+		if key == "" {
+			return nil, workflow.ErrConflict
+		}
+		if err = tx.QueryRowContext(ctx, `SELECT id FROM workflow_instances WHERE idempotency_key=$1`, key).Scan(&insertedID); err != nil {
+			return nil, err
+		}
+		return s.getExecutionTx(ctx, tx, insertedID)
+	}
 	if err != nil {
 		return nil, err
 	}
+	id = insertedID
 	for _, spec := range d.Tasks {
 		t := workflow.NewTaskInstance(id, spec, now)
 		_, err = tx.ExecContext(ctx, `INSERT INTO task_instances(workflow_id,task_id,handler,dependencies,capabilities,priority,deadline,timeout_ns,retry_policy,input,state,next_run_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, id, t.ID, t.Handler, stringListJSON(t.DependsOn), stringListJSON(t.Capabilities), t.Priority, t.Deadline, t.Timeout.Nanoseconds(), mustJSON(t.Retry), nullableJSON(t.Input), t.State, t.NextRunAt)
@@ -202,6 +221,12 @@ func (s *PostgresStore) Events(ctx context.Context, id string) ([]workflow.Event
 }
 
 func (s *PostgresStore) RegisterWorker(ctx context.Context, w workflow.Worker) error {
+	if w.ID == "" {
+		return fmt.Errorf("worker id is required")
+	}
+	if w.Concurrency < 1 {
+		w.Concurrency = 1
+	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO worker_registrations(worker_id,capabilities,concurrency,last_heartbeat,active) VALUES($1,$2,$3,$4,$5) ON CONFLICT(worker_id) DO UPDATE SET capabilities=EXCLUDED.capabilities,concurrency=EXCLUDED.concurrency,last_heartbeat=EXCLUDED.last_heartbeat`, w.ID, mustJSON(w.Capabilities), w.Concurrency, w.LastHeartbeat, w.Active)
 	return err
 }
@@ -223,24 +248,50 @@ func (s *PostgresStore) ClaimReady(ctx context.Context, workerID string, capabil
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT t.workflow_id,t.task_id,t.handler,t.dependencies,t.capabilities,t.priority,t.deadline,t.timeout_ns,t.retry_policy,t.input,t.state,t.state_version,t.attempt,t.next_run_at,t.last_error FROM task_instances t WHERE t.state IN ('ready','retry_scheduled') AND t.next_run_at <= $1 AND jsonb_typeof(t.dependencies) = 'array' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(t.dependencies) d(id) JOIN task_instances dep ON dep.workflow_id=t.workflow_id AND dep.task_id=d.id WHERE dep.state <> 'succeeded') ORDER BY t.priority DESC,t.deadline NULLS LAST,t.next_run_at,t.task_id FOR UPDATE SKIP LOCKED LIMIT $2`, now, limit)
+	var registeredJSON []byte
+	var concurrency, active int
+	if err = tx.QueryRowContext(ctx, `SELECT capabilities,concurrency,active FROM worker_registrations WHERE worker_id=$1 FOR UPDATE`, workerID).Scan(&registeredJSON, &concurrency, &active); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, workflow.ErrNotFound
+		}
+		return nil, err
+	}
+	var registeredCapabilities []string
+	if err = json.Unmarshal(registeredJSON, &registeredCapabilities); err != nil {
+		return nil, err
+	}
+	if !sameCapabilities(capabilities, registeredCapabilities) {
+		return nil, workflow.ErrWorkerMismatch
+	}
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM task_instances WHERE lease_owner=$1 AND state IN ('claimed','running')`, workerID).Scan(&active); err != nil {
+		return nil, err
+	}
+	if limit > concurrency-active {
+		limit = concurrency - active
+	}
+	if limit < 1 {
+		return nil, tx.Commit()
+	}
+	if leaseDuration <= 0 {
+		leaseDuration = 15 * time.Second
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT t.workflow_id,t.task_id,t.handler,t.dependencies,t.capabilities,t.priority,t.deadline,t.timeout_ns,t.retry_policy,t.input,t.state,t.state_version,t.attempt,t.next_run_at,t.last_error FROM task_instances t WHERE t.state IN ('ready','retry_scheduled') AND t.next_run_at <= $1 AND jsonb_typeof(t.dependencies) = 'array' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(t.dependencies) d(id) JOIN task_instances dep ON dep.workflow_id=t.workflow_id AND dep.task_id=d.id WHERE dep.state <> 'succeeded') AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(t.capabilities) required(capability) WHERE NOT ($3::jsonb ? required.capability)) ORDER BY t.priority DESC,t.deadline NULLS LAST,GREATEST(0, EXTRACT(EPOCH FROM ($1 - t.next_run_at))) DESC,t.next_run_at,t.task_id FOR UPDATE SKIP LOCKED LIMIT $2`, now, limit, registeredJSON)
 	if err != nil {
 		return nil, err
 	}
 	type row struct {
-		wid, tid, handler, depsJSON, capsJSON, retryJSON string
-		deadline                                         sql.NullTime
-		input                                            []byte
-		priority, attempt                                int
-		timeoutNS, stateVersion                          int64
-		next                                             time.Time
-		lastErr                                          sql.NullString
+		wid, tid, handler, depsJSON, capsJSON, retryJSON, state string
+		deadline                                                sql.NullTime
+		input                                                   []byte
+		priority, attempt                                       int
+		timeoutNS, stateVersion                                 int64
+		next                                                    time.Time
+		lastErr                                                 sql.NullString
 	}
 	var pending []row
 	for rows.Next() {
 		var r row
-		var state string
-		if err = rows.Scan(&r.wid, &r.tid, &r.handler, &r.depsJSON, &r.capsJSON, &r.priority, &r.deadline, &r.timeoutNS, &r.retryJSON, &r.input, &state, &r.stateVersion, &r.attempt, &r.next, &r.lastErr); err != nil {
+		if err = rows.Scan(&r.wid, &r.tid, &r.handler, &r.depsJSON, &r.capsJSON, &r.priority, &r.deadline, &r.timeoutNS, &r.retryJSON, &r.input, &r.state, &r.stateVersion, &r.attempt, &r.next, &r.lastErr); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -260,8 +311,18 @@ func (s *PostgresStore) ClaimReady(ctx context.Context, workerID string, capabil
 		_ = json.Unmarshal([]byte(r.depsJSON), &deps)
 		_ = json.Unmarshal([]byte(r.retryJSON), &retry)
 		_ = json.Unmarshal([]byte(r.capsJSON), &caps)
-		if !supports(capabilities, caps) {
+		if !supports(registeredCapabilities, caps) {
 			continue
+		}
+		version := r.stateVersion
+		if r.state == string(workflow.TaskRetryScheduled) {
+			if _, err = tx.ExecContext(ctx, `UPDATE task_instances SET state='ready',state_version=state_version+1 WHERE workflow_id=$1 AND task_id=$2 AND state='retry_scheduled'`, r.wid, r.tid); err != nil {
+				return nil, err
+			}
+			version++
+			if err = appendEventTx(ctx, tx, r.wid, r.tid, workflow.EventTaskReady, nil, now); err != nil {
+				return nil, err
+			}
 		}
 		attemptID := newID()
 		expires := now.Add(leaseDuration)
@@ -276,12 +337,15 @@ func (s *PostgresStore) ClaimReady(ctx context.Context, workerID string, capabil
 		if err = appendEventTx(ctx, tx, r.wid, r.tid, workflow.EventTaskClaimed, workflow.EventPayload(map[string]any{"worker_id": workerID, "attempt_id": attemptID, "fencing_token": token, "expires_at": expires}), now); err != nil {
 			return nil, err
 		}
-		t := workflow.TaskInstance{WorkflowID: r.wid, ID: r.tid, Handler: r.handler, DependsOn: deps, Capabilities: caps, Priority: r.priority, Timeout: time.Duration(r.timeoutNS), Retry: retry, Input: r.input, State: workflow.TaskClaimed, StateVersion: r.stateVersion + 1, Attempt: r.attempt, NextRunAt: r.next, LastError: r.lastErr.String, FencingToken: uint64(token)}
+		t := workflow.TaskInstance{WorkflowID: r.wid, ID: r.tid, Handler: r.handler, DependsOn: deps, Capabilities: caps, Priority: r.priority, Timeout: time.Duration(r.timeoutNS), Retry: retry, Input: r.input, State: workflow.TaskClaimed, StateVersion: version + 1, Attempt: r.attempt, NextRunAt: r.next, LastError: r.lastErr.String, FencingToken: uint64(token)}
 		if r.deadline.Valid {
 			t.Deadline = &r.deadline.Time
 		}
 		t.Lease = &workflow.Lease{WorkerID: workerID, AttemptID: attemptID, FencingToken: uint64(token), ExpiresAt: expires}
 		claims = append(claims, workflow.Claim{ExecutionID: r.wid, Task: t, Attempt: workflow.Attempt{ID: attemptID, TaskID: r.tid, WorkflowID: r.wid, WorkerID: workerID, FencingToken: uint64(token), Number: r.attempt, StartedAt: now, State: workflow.TaskRunning}})
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE worker_registrations SET active=$2 WHERE worker_id=$1`, workerID, active+len(claims)); err != nil {
+		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
@@ -290,7 +354,12 @@ func (s *PostgresStore) ClaimReady(ctx context.Context, workerID string, capabil
 }
 
 func (s *PostgresStore) RenewLease(ctx context.Context, c workflow.Claim, now time.Time, d time.Duration) error {
-	r, err := s.db.ExecContext(ctx, `UPDATE task_instances SET state='running',lease_expires_at=$6,state_version=state_version+1 WHERE workflow_id=$1 AND task_id=$2 AND lease_owner=$3 AND lease_attempt_id=$4 AND fencing_token=$5 AND state IN ('claimed','running')`, c.ExecutionID, c.Task.ID, c.Attempt.WorkerID, c.Attempt.ID, c.Attempt.FencingToken, now.Add(d))
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	r, err := tx.ExecContext(ctx, `UPDATE task_instances SET state='running',lease_expires_at=$6,state_version=state_version+1 WHERE workflow_id=$1 AND task_id=$2 AND lease_owner=$3 AND lease_attempt_id=$4 AND fencing_token=$5 AND state IN ('claimed','running')`, c.ExecutionID, c.Task.ID, c.Attempt.WorkerID, c.Attempt.ID, c.Attempt.FencingToken, now.Add(d))
 	if err != nil {
 		return err
 	}
@@ -298,7 +367,10 @@ func (s *PostgresStore) RenewLease(ctx context.Context, c workflow.Claim, now ti
 	if n == 0 {
 		return workflow.ErrStaleLease
 	}
-	return nil
+	if err = appendEventTx(ctx, tx, c.ExecutionID, c.Task.ID, workflow.EventLeaseRenewed, workflow.EventPayload(map[string]any{"attempt_id": c.Attempt.ID, "fencing_token": c.Attempt.FencingToken, "expires_at": now.Add(d)}), now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *PostgresStore) Complete(ctx context.Context, c workflow.Claim, output []byte, now time.Time) error {
@@ -316,6 +388,9 @@ func (s *PostgresStore) Complete(ctx context.Context, c workflow.Claim, output [
 		return workflow.ErrStaleLease
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE execution_attempts SET state='succeeded',finished_at=$2 WHERE id=$1`, c.Attempt.ID, now); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE worker_registrations SET active=GREATEST(active-1,0) WHERE worker_id=$1`, c.Attempt.WorkerID); err != nil {
 		return err
 	}
 	if err = appendEventTx(ctx, tx, c.ExecutionID, c.Task.ID, workflow.EventTaskSucceeded, workflow.EventPayload(map[string]any{"attempt_id": c.Attempt.ID}), now); err != nil {
@@ -362,6 +437,9 @@ func (s *PostgresStore) Fail(ctx context.Context, c workflow.Claim, reason strin
 	if err != nil {
 		return err
 	}
+	if _, err = tx.ExecContext(ctx, `UPDATE worker_registrations SET active=GREATEST(active-1,0) WHERE worker_id=$1`, c.Attempt.WorkerID); err != nil {
+		return err
+	}
 	if err = appendEventTx(ctx, tx, c.ExecutionID, c.Task.ID, event, workflow.EventPayload(map[string]any{"error": reason, "attempt": attempt, "retryable": next}), now); err != nil {
 		return err
 	}
@@ -388,6 +466,9 @@ func (s *PostgresStore) Cancel(ctx context.Context, id string, now time.Time) er
 	if _, err = tx.ExecContext(ctx, `UPDATE task_instances SET state='cancelled',state_version=state_version+1,lease_owner=NULL,lease_attempt_id=NULL,lease_expires_at=NULL WHERE workflow_id=$1 AND state NOT IN ('succeeded','failed','cancelled','dead_lettered','timed_out')`, id); err != nil {
 		return err
 	}
+	if _, err = tx.ExecContext(ctx, `UPDATE worker_registrations w SET active=(SELECT count(*) FROM task_instances t WHERE t.lease_owner=w.worker_id AND t.state IN ('claimed','running'))`); err != nil {
+		return err
+	}
 	if err = appendEventTx(ctx, tx, id, "", workflow.EventWorkflowCancelled, nil, now); err != nil {
 		return err
 	}
@@ -400,19 +481,20 @@ func (s *PostgresStore) RecoverExpired(ctx context.Context, now time.Time) (int,
 		return 0, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT workflow_id,task_id,attempt,retry_policy FROM task_instances WHERE lease_expires_at <= $1 AND state IN ('claimed','running') FOR UPDATE SKIP LOCKED`, now)
+	rows, err := tx.QueryContext(ctx, `SELECT workflow_id,task_id,attempt,retry_policy,lease_owner,lease_attempt_id FROM task_instances WHERE lease_expires_at <= $1 AND state IN ('claimed','running') FOR UPDATE SKIP LOCKED`, now)
 	if err != nil {
 		return 0, err
 	}
 	type expired struct {
-		workflowID, taskID string
-		attempt            int
-		policy             []byte
+		workflowID, taskID  string
+		attempt             int
+		policy              []byte
+		workerID, attemptID sql.NullString
 	}
 	var pending []expired
 	for rows.Next() {
 		var item expired
-		if err = rows.Scan(&item.workflowID, &item.taskID, &item.attempt, &item.policy); err != nil {
+		if err = rows.Scan(&item.workflowID, &item.taskID, &item.attempt, &item.policy, &item.workerID, &item.attemptID); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -440,6 +522,16 @@ func (s *PostgresStore) RecoverExpired(ctx context.Context, now time.Time) (int,
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE task_instances SET state=$3,state_version=state_version+1,lease_owner=NULL,lease_attempt_id=NULL,lease_expires_at=NULL,next_run_at=$4,last_error=$5 WHERE workflow_id=$1 AND task_id=$2 AND state IN ('claimed','running')`, item.workflowID, item.taskID, state, next, "lease expired; reconciliation required"); err != nil {
 			return 0, err
+		}
+		if item.attemptID.Valid {
+			if _, err = tx.ExecContext(ctx, `UPDATE execution_attempts SET state='expired',finished_at=$2,error=$3 WHERE id=$1 AND finished_at IS NULL`, item.attemptID.String, now, "lease expired; reassigned by scheduler"); err != nil {
+				return 0, err
+			}
+		}
+		if item.workerID.Valid {
+			if _, err = tx.ExecContext(ctx, `UPDATE worker_registrations SET active=GREATEST(active-1,0) WHERE worker_id=$1`, item.workerID.String); err != nil {
+				return 0, err
+			}
 		}
 		if err = appendEventTx(ctx, tx, item.workflowID, item.taskID, event, workflow.EventPayload(map[string]any{"attempt": item.attempt, "reason": "lease_expired", "next_run_at": next}), now); err != nil {
 			return 0, err
@@ -519,6 +611,13 @@ func stringListJSON(v []string) []byte {
 	return mustJSON(v)
 }
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
+func jsonEqual(left, right []byte) bool {
+	var a, b any
+	if json.Unmarshal(left, &a) != nil || json.Unmarshal(right, &b) != nil {
+		return false
+	}
+	return reflect.DeepEqual(a, b)
+}
 func nullable(v string) any {
 	if v == "" {
 		return nil

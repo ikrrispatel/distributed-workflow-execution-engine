@@ -15,10 +15,16 @@ import (
 type Client struct {
 	BaseURL string
 	HTTP    *http.Client
+	Token   string
 }
 
 func New(base string) *Client {
 	return &Client{BaseURL: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 30 * time.Second}}
+}
+func NewWithToken(base, token string) *Client {
+	c := New(base)
+	c.Token = token
+	return c
 }
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
 	b, _ := json.Marshal(in)
@@ -27,6 +33,9 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err

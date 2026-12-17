@@ -38,6 +38,28 @@ func TestWorkflowAPIRejectsUnknownFieldsAndServesMetrics(t *testing.T) {
 	}
 }
 
+func TestWorkflowAPIRequiresBearerTokenWhenConfigured(t *testing.T) {
+	s := store.NewMemory()
+	srv := newTestServer(t, NewWithToken(engine.New(s), "test-token").Handler())
+	defer srv.Close()
+	resp, err := http.Post(srv.URL+"/v1/workflows", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status=%d", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+	health, err := http.Get(srv.URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if health.StatusCode != http.StatusOK {
+		t.Fatalf("health status=%d", health.StatusCode)
+	}
+	_ = health.Body.Close()
+}
+
 func TestWorkflowAPIEndToEndWithMemoryStore(t *testing.T) {
 	s := store.NewMemory()
 	e := engine.New(s)
@@ -54,6 +76,14 @@ func TestWorkflowAPIEndToEndWithMemoryStore(t *testing.T) {
 		t.Fatalf("submit=%d", resp.StatusCode)
 	}
 	_ = resp.Body.Close()
+	status, err := http.Get(srv.URL + "/v1/workflows/run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d", status.StatusCode)
+	}
+	_ = status.Body.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	go func() {

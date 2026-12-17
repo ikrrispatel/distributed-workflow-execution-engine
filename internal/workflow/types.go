@@ -188,6 +188,7 @@ var (
 	ErrDuplicate         = errors.New("workflow: duplicate idempotency key")
 	ErrInvalidTransition = errors.New("workflow: invalid state transition")
 	ErrRetryExhausted    = errors.New("workflow: retry budget exhausted")
+	ErrWorkerMismatch    = errors.New("workflow: worker metadata mismatch")
 )
 
 func NewTaskInstance(workflowID string, spec TaskSpec, now time.Time) *TaskInstance {
@@ -207,8 +208,8 @@ func ValidateTransition(from, to State) bool {
 	allowed := map[State]map[State]bool{
 		TaskPending:        {TaskReady: true, TaskCancelled: true},
 		TaskReady:          {TaskClaimed: true, TaskCancelled: true},
-		TaskClaimed:        {TaskRunning: true, TaskSucceeded: true, TaskReady: true, TaskRetryScheduled: true, TaskFailed: true, TaskCancelled: true, TaskTimedOut: true},
-		TaskRunning:        {TaskSucceeded: true, TaskReady: true, TaskRetryScheduled: true, TaskFailed: true, TaskCancelled: true, TaskTimedOut: true},
+		TaskClaimed:        {TaskRunning: true, TaskSucceeded: true, TaskReady: true, TaskRetryScheduled: true, TaskFailed: true, TaskCancelled: true, TaskTimedOut: true, TaskDeadLettered: true},
+		TaskRunning:        {TaskSucceeded: true, TaskReady: true, TaskRetryScheduled: true, TaskFailed: true, TaskCancelled: true, TaskTimedOut: true, TaskDeadLettered: true},
 		TaskRetryScheduled: {TaskReady: true, TaskCancelled: true, TaskDeadLettered: true},
 		TaskFailed:         {TaskReady: true, TaskCancelled: true},
 	}

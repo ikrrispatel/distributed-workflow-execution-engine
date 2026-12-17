@@ -19,3 +19,12 @@ func TestReplayDoesNotExecuteHandlersAndRejectsCorruption(t *testing.T) {
 		t.Fatal("duplicate sequence accepted")
 	}
 }
+
+func TestReplayRejectsImpossibleHistory(t *testing.T) {
+	if _, err := Replay([]Event{{Sequence: 1, TaskID: "a", Type: EventTaskSucceeded}}); err == nil {
+		t.Fatal("history without creation accepted")
+	}
+	if _, err := Replay([]Event{{Sequence: 1, Type: EventWorkflowCreated}, {Sequence: 2, Type: EventWorkflowCompleted}}); err == nil {
+		t.Fatal("workflow completed without task history accepted")
+	}
+}

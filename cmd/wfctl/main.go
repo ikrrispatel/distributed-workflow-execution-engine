@@ -27,7 +27,15 @@ func main() {
 		panic(err)
 	}
 	body, _ := json.Marshal(map[string]any{"definition": req, "idempotency_key": "wfctl-" + *file})
-	resp, err := http.Post(*server+"/v1/workflows", "application/json", bytes.NewReader(body))
+	reqHTTP, err := http.NewRequest(http.MethodPost, *server+"/v1/workflows", bytes.NewReader(body))
+	if err != nil {
+		panic(err)
+	}
+	reqHTTP.Header.Set("Content-Type", "application/json")
+	if token := os.Getenv("WORKFLOW_API_TOKEN"); token != "" {
+		reqHTTP.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(reqHTTP)
 	if err != nil {
 		panic(err)
 	}

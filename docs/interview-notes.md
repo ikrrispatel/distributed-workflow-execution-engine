@@ -22,8 +22,8 @@ Kahn's algorithm maintains indegree counts and an outgoing adjacency list: O(V+E
 
 ## Recovery sequence
 
-Worker pause → lease expires according to database time → scheduler reconciliation marks retry-scheduled or dead-lettered → another worker claims with a larger fencing token → old completion is rejected → new worker completion advances dependents.
+Worker pause → the injected/synchronized lease clock expires the lease → scheduler reconciliation marks retry-scheduled or dead-lettered → another worker claims with a larger fencing token → old completion is rejected → new worker completion advances dependents.
 
 ## Honest limitations
 
-PostgreSQL is a single coordination dependency. The current API has a deliberately small authentication boundary and should sit behind authenticated TLS ingress. The offline fault harness does not simulate kernel/network partitions or PostgreSQL failover. Performance numbers are microbenchmarks of the in-memory algorithm, not production capacity.
+PostgreSQL is a single coordination dependency. The current API uses one deployment-scoped bearer token; hostile multi-tenant deployments still need TLS, per-worker credentials, and authorization. The offline fault harness does not simulate kernel/network partitions or PostgreSQL failover. Performance numbers are microbenchmarks of the in-memory algorithm, not production capacity.

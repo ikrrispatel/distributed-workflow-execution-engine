@@ -5,6 +5,7 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 
@@ -17,7 +18,11 @@ func main() {
 	addr := flag.String("addr", ":8080", "listen address")
 	dsn := flag.String("database-url", "", "PostgreSQL URL; required unless -store=memory")
 	kind := flag.String("store", "postgres", "postgres or memory")
+	token := flag.String("api-token", os.Getenv("WORKFLOW_API_TOKEN"), "Bearer token; required for the network API")
 	flag.Parse()
+	if *token == "" {
+		log.Fatal("-api-token or WORKFLOW_API_TOKEN is required")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	var s store.Store
@@ -40,7 +45,7 @@ func main() {
 	}
 	defer s.Close()
 	e := engine.New(s)
-	srv := &http.Server{Addr: *addr, Handler: api.New(e).Handler()}
+	srv := &http.Server{Addr: *addr, Handler: api.NewWithToken(e, *token).Handler()}
 	go func() { <-ctx.Done(); _ = srv.Shutdown(context.Background()) }()
 	log.Printf("workflowd listening on %s using %s store", *addr, *kind)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

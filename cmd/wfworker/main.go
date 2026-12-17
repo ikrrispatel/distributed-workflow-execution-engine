@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"os"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -21,10 +23,11 @@ func main() {
 	caps := flag.String("capabilities", "", "comma-separated capabilities")
 	concurrency := flag.Int("concurrency", 1, "claim batch size")
 	lease := flag.Duration("lease", 10*time.Second, "lease duration")
+	crashAfterClaims := flag.Bool("crash-after-claims", false, "exit after the first non-empty claim batch (fault injection only)")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	c := client.New(*base)
+	c := client.NewWithToken(*base, os.Getenv("WORKFLOW_API_TOKEN"))
 	worker := workflow.Worker{ID: *id, Concurrency: *concurrency, Capabilities: split(*caps)}
 	if err := registerWithRetry(ctx, c, worker); err != nil {
 		log.Fatal(err)
@@ -48,6 +51,10 @@ func main() {
 		if len(claims) == 0 {
 			time.Sleep(100 * time.Millisecond)
 			continue
+		}
+		if *crashAfterClaims {
+			log.Printf("fault injection: exiting after claiming %d task(s)", len(claims))
+			os.Exit(137)
 		}
 		for _, claim := range claims {
 			sem <- struct{}{}
@@ -106,11 +113,11 @@ func execute(ctx context.Context, c *client.Client, claim workflow.Claim, lease 
 			}
 		}
 	}()
-	handler, ok := map[string]func(context.Context, workflow.TaskInstance) ([]byte, error){"echo": func(_ context.Context, t workflow.TaskInstance) ([]byte, error) { return t.Input, nil }, "sleep": func(ctx context.Context, _ workflow.TaskInstance) ([]byte, error) {
+	handler, ok := map[string]func(context.Context, workflow.TaskInstance) ([]byte, error){"echo": func(_ context.Context, t workflow.TaskInstance) ([]byte, error) { return t.Input, nil }, "sleep": func(ctx context.Context, task workflow.TaskInstance) ([]byte, error) {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(250 * time.Millisecond):
+		case <-time.After(sleepDuration(task)):
 			return []byte(`{"slept":true}`), nil
 		}
 	}, "flaky": func(_ context.Context, _ workflow.TaskInstance) ([]byte, error) {
@@ -128,6 +135,15 @@ func execute(ctx context.Context, c *client.Client, claim workflow.Claim, lease 
 	} else {
 		_ = c.Fail(ctx, claim, err.Error(), true)
 	}
+}
+func sleepDuration(task workflow.TaskInstance) time.Duration {
+	var input struct {
+		Duration time.Duration `json:"duration_ns"`
+	}
+	if len(task.Input) > 0 && json.Unmarshal(task.Input, &input) == nil && input.Duration > 0 {
+		return input.Duration
+	}
+	return 250 * time.Millisecond
 }
 func split(v string) []string {
 	if v == "" {

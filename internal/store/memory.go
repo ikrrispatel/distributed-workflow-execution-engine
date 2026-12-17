@@ -1,9 +1,11 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"sort"
 	"time"
@@ -24,8 +26,7 @@ func (s *MemoryStore) RegisterDefinition(_ context.Context, definition workflow.
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.definitions[definitionKey(definition.Name, definition.Version)] = definition
-	return nil
+	return s.ensureDefinitionLocked(definition)
 }
 
 func (s *MemoryStore) Submit(_ context.Context, id string, definition workflow.WorkflowDefinition, idempotencyKey string, now time.Time) (*workflow.Execution, error) {
@@ -34,6 +35,10 @@ func (s *MemoryStore) Submit(_ context.Context, id string, definition workflow.W
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.ensureDefinitionLocked(definition); err != nil {
+		return nil, err
+	}
+	definition = s.definitions[definitionKey(definition.Name, definition.Version)]
 	if idempotencyKey != "" {
 		if existing := s.idempotency[idempotencyKey]; existing != "" {
 			return cloneExecution(s.executions[existing]), nil
@@ -94,6 +99,20 @@ func (s *MemoryStore) RegisterWorker(_ context.Context, worker workflow.Worker) 
 	s.workers[worker.ID] = worker
 	return nil
 }
+
+func (s *MemoryStore) ensureDefinitionLocked(definition workflow.WorkflowDefinition) error {
+	key := definitionKey(definition.Name, definition.Version)
+	if existing, ok := s.definitions[key]; ok {
+		oldBytes, _ := json.Marshal(existing)
+		newBytes, _ := json.Marshal(definition)
+		if !bytes.Equal(oldBytes, newBytes) {
+			return workflow.ErrConflict
+		}
+		return nil
+	}
+	s.definitions[key] = definition
+	return nil
+}
 func (s *MemoryStore) Heartbeat(_ context.Context, id string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -138,8 +157,26 @@ func (s *MemoryStore) ClaimReady(_ context.Context, workerID string, capabilitie
 	if limit < 1 {
 		return nil, nil
 	}
-	if _, ok := s.workers[workerID]; !ok {
+	worker, ok := s.workers[workerID]
+	if !ok {
 		return nil, workflow.ErrNotFound
+	}
+	if !sameCapabilities(capabilities, worker.Capabilities) {
+		return nil, workflow.ErrWorkerMismatch
+	}
+	active := 0
+	for _, e := range s.executions {
+		for _, t := range e.Tasks {
+			if t.Lease != nil && t.Lease.WorkerID == workerID && !t.State.Terminal() {
+				active++
+			}
+		}
+	}
+	if available := worker.Concurrency - active; limit > available {
+		limit = available
+	}
+	if limit < 1 {
+		return nil, nil
 	}
 	candidates := []candidate{}
 	for id, e := range s.executions {
@@ -189,11 +226,13 @@ func (s *MemoryStore) ClaimReady(_ context.Context, workerID string, capabilitie
 		token := t.FencingToken
 		attemptID := newID()
 		t.Lease = &workflow.Lease{WorkerID: workerID, AttemptID: attemptID, FencingToken: token, ExpiresAt: now.Add(leaseDuration)}
+		worker.Active++
 		e.Version++
 		e.UpdatedAt = now
 		s.appendEventLocked(e.ID, workflow.EventTaskClaimed, t.ID, workflow.EventPayload(t.Lease), now)
 		claims = append(claims, workflow.Claim{ExecutionID: e.ID, Task: *cloneTask(t), Attempt: workflow.Attempt{ID: attemptID, TaskID: t.ID, WorkflowID: e.ID, WorkerID: workerID, FencingToken: token, Number: t.Attempt, StartedAt: now, State: workflow.TaskRunning}})
 	}
+	s.workers[workerID] = worker
 	return claims, nil
 }
 
@@ -244,6 +283,7 @@ func (s *MemoryStore) Complete(_ context.Context, c workflow.Claim, output []byt
 	}
 	t.Output = append([]byte(nil), output...)
 	t.Lease = nil
+	s.decrementWorkerActiveLocked(c.Attempt.WorkerID)
 	t.LastError = ""
 	e.Version++
 	e.UpdatedAt = now
@@ -268,6 +308,7 @@ func (s *MemoryStore) Fail(_ context.Context, c workflow.Claim, reason string, r
 		return workflow.ErrStaleLease
 	}
 	t.Lease = nil
+	s.decrementWorkerActiveLocked(c.Attempt.WorkerID)
 	t.LastError = reason
 	e.Version++
 	e.UpdatedAt = now
@@ -299,6 +340,9 @@ func (s *MemoryStore) Cancel(_ context.Context, id string, now time.Time) error 
 	}
 	for _, t := range e.Tasks {
 		if !t.State.Terminal() {
+			if t.Lease != nil {
+				s.decrementWorkerActiveLocked(t.Lease.WorkerID)
+			}
 			_ = workflow.Transition(t, workflow.TaskCancelled)
 			t.Lease = nil
 		}
@@ -319,15 +363,21 @@ func (s *MemoryStore) RecoverExpired(_ context.Context, now time.Time) (int, err
 			if t.Lease == nil || t.Lease.ExpiresAt.After(now) || t.State.Terminal() {
 				continue
 			}
+			workerID := t.Lease.WorkerID
 			t.Lease = nil
 			if t.Attempt >= t.Retry.Normalized().MaxAttempts {
-				_ = workflow.Transition(t, workflow.TaskDeadLettered)
+				if err := workflow.Transition(t, workflow.TaskDeadLettered); err != nil {
+					return recovered, err
+				}
 				s.appendEventLocked(e.ID, workflow.EventTaskFailed, t.ID, workflow.EventPayload(map[string]any{"error": "lease expired; retry budget exhausted"}), now)
 			} else {
-				_ = workflow.Transition(t, workflow.TaskRetryScheduled)
+				if err := workflow.Transition(t, workflow.TaskRetryScheduled); err != nil {
+					return recovered, err
+				}
 				t.NextRunAt = now.Add(t.Retry.Delay(t.Attempt))
 				s.appendEventLocked(e.ID, workflow.EventTaskRecovered, t.ID, workflow.EventPayload(map[string]any{"next_run_at": t.NextRunAt}), now)
 			}
+			s.decrementWorkerActiveLocked(workerID)
 			e.Version++
 			e.UpdatedAt = now
 			recovered++
@@ -335,6 +385,35 @@ func (s *MemoryStore) RecoverExpired(_ context.Context, now time.Time) (int, err
 		s.updateWorkflowStateLocked(e, now)
 	}
 	return recovered, nil
+}
+
+func (s *MemoryStore) decrementWorkerActiveLocked(workerID string) {
+	worker, ok := s.workers[workerID]
+	if !ok || worker.Active == 0 {
+		return
+	}
+	worker.Active--
+	s.workers[workerID] = worker
+}
+
+func sameCapabilities(left, right []string) bool {
+	set := func(values []string) map[string]struct{} {
+		out := make(map[string]struct{}, len(values))
+		for _, value := range values {
+			out[value] = struct{}{}
+		}
+		return out
+	}
+	a, b := set(left), set(right)
+	if len(a) != len(b) {
+		return false
+	}
+	for value := range a {
+		if _, ok := b[value]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *MemoryStore) markReadyLocked(e *workflow.Execution, now time.Time) {

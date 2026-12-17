@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,5 +71,69 @@ func TestPostgresRoundTripAndFencing(t *testing.T) {
 	}
 	if len(events) < 4 {
 		t.Fatalf("events=%d", len(events))
+	}
+}
+
+func TestPostgresConcurrentIdempotencyAndDefinitionImmutability(t *testing.T) {
+	dsn := os.Getenv("PROJECT006_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("PROJECT006_DATABASE_URL is not configured; PostgreSQL integration is environment-dependent")
+	}
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	s, err := NewPostgres(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `TRUNCATE execution_events,execution_attempts,task_instances,workflow_instances,workflow_definitions,worker_registrations CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	def := workflow.WorkflowDefinition{Name: "idempotency-" + now.Format("150405.000000"), Version: "1", Tasks: []workflow.TaskSpec{{ID: "a", Handler: "echo"}}}
+	changed := workflow.WorkflowDefinition{Name: def.Name, Version: def.Version, Tasks: []workflow.TaskSpec{{ID: "a", Handler: "different"}}}
+	if err := s.RegisterDefinition(ctx, def); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RegisterDefinition(ctx, changed); !errors.Is(err, workflow.ErrConflict) {
+		t.Fatalf("changed definition err=%v", err)
+	}
+	const workers = 8
+	results := make(chan *workflow.Execution, workers)
+	errs := make(chan error, workers)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			e, err := s.Submit(ctx, fmt.Sprintf("idempotent-%d", i), def, "same-key", now)
+			if err != nil {
+				errs <- err
+				return
+			}
+			results <- e
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent submit err=%v", err)
+	}
+	var id string
+	for e := range results {
+		if id == "" {
+			id = e.ID
+		} else if e.ID != id {
+			t.Fatalf("idempotent ids=%s,%s", id, e.ID)
+		}
+	}
+	if id == "" {
+		t.Fatal("no idempotent result")
 	}
 }

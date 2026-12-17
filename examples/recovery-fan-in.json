@@ -1,0 +1,11 @@
+{
+  "name": "recovery-fan-in",
+  "version": "1",
+  "tasks": [
+    {"id": "branch-a", "handler": "sleep", "timeout": 5000000000, "input": {"duration_ns": 2000000000}, "retry": {"max_attempts": 3}},
+    {"id": "branch-b", "handler": "sleep", "timeout": 5000000000, "input": {"duration_ns": 2000000000}, "retry": {"max_attempts": 3}},
+    {"id": "branch-c", "handler": "sleep", "timeout": 5000000000, "input": {"duration_ns": 2000000000}, "retry": {"max_attempts": 3}},
+    {"id": "branch-d", "handler": "sleep", "timeout": 5000000000, "input": {"duration_ns": 2000000000}, "retry": {"max_attempts": 3}},
+    {"id": "join", "handler": "echo", "depends_on": ["branch-a", "branch-b", "branch-c", "branch-d"]}
+  ]
+}

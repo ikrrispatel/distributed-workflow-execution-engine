@@ -24,6 +24,9 @@ const (
 func Replay(events []Event) (map[string]State, error) {
 	sorted := append([]Event(nil), events...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Sequence < sorted[j].Sequence })
+	if len(sorted) == 0 || sorted[0].Type != EventWorkflowCreated {
+		return nil, fmt.Errorf("replay: history must begin with workflow.created")
+	}
 	states := map[string]State{}
 	last := int64(0)
 	for _, event := range sorted {
@@ -35,15 +38,50 @@ func Replay(events []Event) (map[string]State, error) {
 		if key == "" {
 			key = "workflow"
 		}
-		to, ok := map[string]State{EventTaskReady: TaskReady, EventTaskClaimed: TaskClaimed, EventLeaseRenewed: TaskClaimed, EventTaskSucceeded: TaskSucceeded, EventTaskFailed: TaskFailed, EventRetryScheduled: TaskRetryScheduled, EventTaskRecovered: TaskReady, EventWorkflowCancelled: WorkflowCancelled, EventWorkflowCompleted: WorkflowSucceeded}[event.Type]
 		if event.Type == EventWorkflowCreated {
+			if event.TaskID != "" || states["workflow"] != "" {
+				return nil, fmt.Errorf("replay: invalid workflow.created event")
+			}
 			states["workflow"] = WorkflowPending
 			continue
 		}
+		if states["workflow"] == "" {
+			return nil, fmt.Errorf("replay: event precedes workflow.created")
+		}
+		if event.Type == EventWorkflowCancelled {
+			if states["workflow"].Terminal() {
+				return nil, fmt.Errorf("replay: workflow cancelled after terminal state")
+			}
+			states["workflow"] = WorkflowCancelled
+			continue
+		}
+		if event.Type == EventWorkflowCompleted {
+			if len(states) == 1 {
+				return nil, fmt.Errorf("replay: workflow completed without task history")
+			}
+			for taskID, state := range states {
+				if taskID != "workflow" && state != TaskSucceeded {
+					return nil, fmt.Errorf("replay: workflow completed before task %s succeeded", taskID)
+				}
+			}
+			if states["workflow"].Terminal() {
+				return nil, fmt.Errorf("replay: workflow completed after terminal state")
+			}
+			states["workflow"] = WorkflowSucceeded
+			continue
+		}
+		if event.TaskID == "" {
+			return nil, fmt.Errorf("replay: task event %q has no task id", event.Type)
+		}
+		to, ok := map[string]State{EventTaskReady: TaskReady, EventTaskClaimed: TaskClaimed, EventLeaseRenewed: TaskRunning, EventTaskSucceeded: TaskSucceeded, EventTaskFailed: TaskFailed, EventRetryScheduled: TaskRetryScheduled, EventTaskRecovered: TaskReady}[event.Type]
 		if !ok {
 			return nil, fmt.Errorf("replay: unknown event %q", event.Type)
 		}
-		if previous, exists := states[key]; exists && previous != to && !ValidateTransition(previous, to) && !(previous == TaskRetryScheduled && to == TaskClaimed) {
+		previous, exists := states[key]
+		if !exists && to != TaskReady {
+			return nil, fmt.Errorf("replay: task %s starts with %s", key, to)
+		}
+		if exists && previous != to && !ValidateTransition(previous, to) && !(previous == TaskRetryScheduled && to == TaskClaimed) {
 			return nil, fmt.Errorf("replay: invalid transition %s -> %s for %s", previous, to, key)
 		}
 		states[key] = to

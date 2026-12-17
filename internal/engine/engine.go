@@ -26,11 +26,12 @@ func Permanent(err error) error {
 }
 
 type Metrics struct {
-	Claims           atomic.Int64
-	Successes        atomic.Int64
-	Failures         atomic.Int64
-	Recoveries       atomic.Int64
-	StaleCompletions atomic.Int64
+	Claims            atomic.Int64
+	Successes         atomic.Int64
+	Failures          atomic.Int64
+	Recoveries        atomic.Int64
+	StaleCompletions  atomic.Int64
+	PersistenceErrors atomic.Int64
 }
 type Engine struct {
 	Store    store.Store
@@ -147,7 +148,9 @@ func (e *Engine) RunScheduler(ctx context.Context, interval time.Duration) error
 func (e *Engine) execute(parent context.Context, c workflow.Claim, cfg WorkerConfig) {
 	h, ok := e.handler(c.Task.Handler)
 	if !ok {
-		_ = e.Store.Fail(parent, c, `handler is not registered`, false, time.Now())
+		if err := e.Store.Fail(parent, c, `handler is not registered`, false, time.Now()); err != nil {
+			e.recordPersistenceError(err, c)
+		}
 		e.Metrics.Failures.Add(1)
 		return
 	}
@@ -162,22 +165,36 @@ func (e *Engine) execute(parent context.Context, c workflow.Claim, cfg WorkerCon
 	go e.renewLoop(ctx, c, cfg, stop)
 	out, err := h(ctx, c.Task)
 	now := time.Now()
+	if parent.Err() != nil {
+		return
+	}
 	if err == nil {
 		if err = e.Store.Complete(parent, c, out, now); err == nil {
 			e.Metrics.Successes.Add(1)
-		} else if errors.Is(err, workflow.ErrStaleLease) {
-			e.Metrics.StaleCompletions.Add(1)
+		} else {
+			e.recordPersistenceError(err, c)
 		}
 	} else {
-		retryable := !isPermanent(err) && !errors.Is(ctx.Err(), context.Canceled)
+		if parent.Err() != nil {
+			return
+		}
+		retryable := !isPermanent(err)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			retryable = true
 		}
 		if ferr := e.Store.Fail(parent, c, err.Error(), retryable, now); ferr == nil {
 			e.Metrics.Failures.Add(1)
-		} else if errors.Is(ferr, workflow.ErrStaleLease) {
-			e.Metrics.StaleCompletions.Add(1)
+		} else {
+			e.recordPersistenceError(ferr, c)
 		}
+	}
+}
+
+func (e *Engine) recordPersistenceError(err error, c workflow.Claim) {
+	e.Metrics.PersistenceErrors.Add(1)
+	e.Logger.Error("task state mutation failed", "workflow_id", c.ExecutionID, "task_id", c.Task.ID, "attempt_id", c.Attempt.ID, "error", err)
+	if errors.Is(err, workflow.ErrStaleLease) {
+		e.Metrics.StaleCompletions.Add(1)
 	}
 }
 func (e *Engine) renewLoop(ctx context.Context, c workflow.Claim, cfg WorkerConfig, stop <-chan struct{}) {

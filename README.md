@@ -9,8 +9,9 @@ It is intentionally smaller than Temporal, Restate, Dapr, Airflow, or Conductor.
 - Deterministic DAG validation with duplicate, missing dependency, self-loop, cycle, and empty-graph rejection.
 - Parallel ready-task scheduling with priority, deadline urgency, aging, and bounded worker concurrency.
 - A versioned task state machine with durable event history and replay that never invokes handlers.
-- PostgreSQL persistence with migrations, transactional claims, `FOR UPDATE SKIP LOCKED`, state versioning, and database-time leases.
+- PostgreSQL persistence with migrations, transactional claims, `FOR UPDATE SKIP LOCKED`, state versioning, and explicit lease-clock injection.
 - Worker registration, capabilities, heartbeats, lease renewal, retry backoff, timeouts, cancellation, and dead-letter outcomes.
+- Bearer-token authentication for the network API; set `WORKFLOW_API_TOKEN` before starting `workflowd` and its workers.
 - Monotonically increasing fencing tokens. A delayed worker cannot complete a task after a new owner has claimed it.
 - Stable idempotency keys for workflow submission and registered handler names. Public APIs never execute arbitrary shell commands.
 - HTTP/JSON control-plane API, typed worker client, CLI, metrics endpoint, and a Docker Compose topology with two schedulers and two workers.
@@ -28,15 +29,15 @@ Go 1.27+ is required.
 ```bash
 go test ./...
 go test -race ./...
-go run ./cmd/workflowd -store=memory
+WORKFLOW_API_TOKEN=local-dev-token go run ./cmd/workflowd -store=memory
 ```
 
 In another terminal, register a worker and submit the example:
 
 ```bash
-go run ./cmd/wfworker -server=http://127.0.0.1:8080 -id=worker-a -concurrency=2
-go run ./cmd/wfctl -server=http://127.0.0.1:8080 -file=examples/parallel-fan-in.json
-curl http://127.0.0.1:8080/metrics
+WORKFLOW_API_TOKEN=local-dev-token go run ./cmd/wfworker -server=http://127.0.0.1:8080 -id=worker-a -concurrency=2
+WORKFLOW_API_TOKEN=local-dev-token go run ./cmd/wfctl -server=http://127.0.0.1:8080 -file=examples/parallel-fan-in.json
+curl -H 'Authorization: Bearer local-dev-token' http://127.0.0.1:8080/metrics
 ```
 
 The in-memory adapter is for deterministic tests and a single-process demo only. The default server store is PostgreSQL and refuses to start without `-database-url`.
@@ -46,9 +47,9 @@ The in-memory adapter is for deterministic tests and a single-process demo only.
 Docker Desktop and Docker Engine are required for this path. The project-specific Compose name and port avoid unrelated services.
 
 ```bash
-docker compose up --build
-go run ./cmd/wfctl -server=http://127.0.0.1:18080 -file=examples/parallel-fan-in.json
-curl http://127.0.0.1:18080/v1/workflows/<id>
+WORKFLOW_API_TOKEN=local-compose-token docker compose up --build
+WORKFLOW_API_TOKEN=local-compose-token go run ./cmd/wfctl -server=http://127.0.0.1:18080 -file=examples/parallel-fan-in.json
+curl -H 'Authorization: Bearer local-compose-token' http://127.0.0.1:18080/v1/workflows/<id>
 docker compose logs scheduler-a scheduler-b worker-a worker-b
 docker compose down -v
 ```
@@ -90,9 +91,11 @@ Its recorded result is in [`reports/fault-trials/2026-12-17-seed-20261217.md`](r
 
 The process-level PostgreSQL run is recorded in [`reports/integration/2026-12-17-local-multiprocess.md`](reports/integration/2026-12-17-local-multiprocess.md). Docker Compose remains reproducible but unexecuted on this host because Docker Engine was unavailable during validation.
 
+The worker's opt-in `-crash-after-claims` flag is a deterministic fault-injection aid for reproducing lease reassignment; it is disabled by default and is not a production execution mode.
+
 ## Security boundary
 
-The API accepts structured JSON and registered handler names only. It does not run user-supplied code or shell commands. Production deployments still need TLS/authentication at the ingress boundary, secret management, per-tenant authorization, payload limits, and handler-level idempotency. See the threat model for what is implemented and what remains deployment responsibility.
+The API accepts structured JSON and opaque handler names only. It does not run user-supplied code or shell commands. The `workflowd` binary requires a deployment-scoped bearer token; production deployments still need TLS, secret management, per-tenant authorization, payload limits, and handler-level idempotency. See the threat model for what is implemented and what remains deployment responsibility.
 
 ## Attribution and license
 

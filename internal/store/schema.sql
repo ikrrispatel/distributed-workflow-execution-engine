@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS workflow_instances (
   id TEXT PRIMARY KEY,
   definition_name TEXT NOT NULL,
   definition_version TEXT NOT NULL,
-  state TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('pending','running','succeeded','failed','cancelled','dead_lettered')),
   idempotency_key TEXT UNIQUE,
   state_version BIGINT NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL,
@@ -22,22 +22,22 @@ CREATE TABLE IF NOT EXISTS task_instances (
   workflow_id TEXT NOT NULL REFERENCES workflow_instances(id) ON DELETE CASCADE,
   task_id TEXT NOT NULL,
   handler TEXT NOT NULL,
-  dependencies JSONB NOT NULL DEFAULT '[]',
-  capabilities JSONB NOT NULL DEFAULT '[]',
+  dependencies JSONB NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(dependencies) = 'array'),
+  capabilities JSONB NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(capabilities) = 'array'),
   priority INTEGER NOT NULL DEFAULT 0,
   deadline TIMESTAMPTZ,
   timeout_ns BIGINT NOT NULL DEFAULT 0,
   retry_policy JSONB NOT NULL,
   input JSONB,
   output JSONB,
-  state TEXT NOT NULL,
-  state_version BIGINT NOT NULL DEFAULT 1,
-  attempt INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL CHECK (state IN ('pending','ready','claimed','running','succeeded','failed','retry_scheduled','cancelled','timed_out','dead_lettered')),
+  state_version BIGINT NOT NULL DEFAULT 1 CHECK (state_version > 0),
+  attempt INTEGER NOT NULL DEFAULT 0 CHECK (attempt >= 0),
   next_run_at TIMESTAMPTZ NOT NULL,
   lease_owner TEXT,
   lease_attempt_id TEXT,
   lease_expires_at TIMESTAMPTZ,
-  fencing_token BIGINT NOT NULL DEFAULT 0,
+  fencing_token BIGINT NOT NULL DEFAULT 0 CHECK (fencing_token >= 0),
   last_error TEXT,
   PRIMARY KEY (workflow_id, task_id)
 );
@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS execution_attempts (
   attempt_number INTEGER NOT NULL,
   started_at TIMESTAMPTZ NOT NULL,
   finished_at TIMESTAMPTZ,
-  state TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('running','succeeded','failed','expired')),
   error TEXT
 );
 
@@ -72,7 +72,7 @@ CREATE INDEX IF NOT EXISTS execution_events_workflow ON execution_events(workflo
 CREATE TABLE IF NOT EXISTS worker_registrations (
   worker_id TEXT PRIMARY KEY,
   capabilities JSONB NOT NULL DEFAULT '[]',
-  concurrency INTEGER NOT NULL,
+  concurrency INTEGER NOT NULL CHECK (concurrency > 0),
   last_heartbeat TIMESTAMPTZ NOT NULL,
   active INTEGER NOT NULL DEFAULT 0
 );
