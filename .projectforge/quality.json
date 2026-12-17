@@ -1,5 +1,5 @@
 {
-  "stage": "advanced",
+  "stage": "publication",
   "domain": "distributed-systems/backend-engineering",
   "complexity": "flagship",
   "acceptance_criteria": [
@@ -23,5 +23,5 @@
     "domain_validation": {"status": "pass", "path": "reports/integration/2026-12-17-local-multiprocess.md; reports/fault-trials/2026-12-17-seed-20261217.md", "evidence": ["reports/integration/2026-12-17-local-multiprocess.md", "reports/fault-trials/2026-12-17-seed-20261217.md", "examples/recovery-fan-in.json"], "result": "Separate-process PostgreSQL recovery and seeded offline fault evidence recorded."}
   },
   "critical_findings": [],
-  "publication_approval": {"status": "pending", "basis": "Standing authorization applies only after the exact release passes the publication gate."}
+  "publication_approval": {"status": "approved", "record": ".projectforge/RELEASE.md", "basis": "v0.1.0 was published after local quality/security/license/documentation gates and a passing GitHub Actions run; profile synchronization was applied from verified facts."}
 }
