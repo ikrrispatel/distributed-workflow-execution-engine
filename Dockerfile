@@ -11,4 +11,5 @@ FROM alpine:3.22
 RUN addgroup -S workflow && adduser -S -G workflow workflow
 COPY --from=build /out/ /usr/local/bin/
 USER workflow
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s CMD wget -q -O - http://127.0.0.1:8080/healthz || exit 1
 ENTRYPOINT ["/usr/local/bin/workflowd"]

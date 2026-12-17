@@ -37,7 +37,7 @@ In another terminal, register a worker and submit the example:
 ```bash
 WORKFLOW_API_TOKEN=local-dev-token go run ./cmd/wfworker -server=http://127.0.0.1:8080 -id=worker-a -concurrency=2
 WORKFLOW_API_TOKEN=local-dev-token go run ./cmd/wfctl -server=http://127.0.0.1:8080 -file=examples/parallel-fan-in.json
-curl -H 'Authorization: Bearer local-dev-token' http://127.0.0.1:8080/metrics
+curl -H "Authorization: Bearer ${WORKFLOW_API_TOKEN}" http://127.0.0.1:8080/metrics
 ```
 
 The in-memory adapter is for deterministic tests and a single-process demo only. The default server store is PostgreSQL and refuses to start without `-database-url`.
@@ -49,7 +49,7 @@ Docker Desktop and Docker Engine are required for this path. The project-specifi
 ```bash
 WORKFLOW_API_TOKEN=local-compose-token docker compose up --build
 WORKFLOW_API_TOKEN=local-compose-token go run ./cmd/wfctl -server=http://127.0.0.1:18080 -file=examples/parallel-fan-in.json
-curl -H 'Authorization: Bearer local-compose-token' http://127.0.0.1:18080/v1/workflows/<id>
+curl -H "Authorization: Bearer ${WORKFLOW_API_TOKEN}" http://127.0.0.1:18080/v1/workflows/<id>
 docker compose logs scheduler-a scheduler-b worker-a worker-b
 docker compose down -v
 ```
