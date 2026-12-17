@@ -3,24 +3,24 @@
   "domain": "distributed-systems/backend-engineering",
   "complexity": "flagship",
   "acceptance_criteria": [
-    "Reject invalid workflow DAGs and discover ready tasks deterministically.",
-    "Persist versioned task state and replay immutable execution events.",
-    "Coordinate workers with leases, heartbeats, fencing tokens, retries, and idempotent completion.",
-    "Exercise multiple worker and scheduler processes with failure recovery evidence.",
-    "Provide reproducible tests, benchmarks, security scans, documentation, and release evidence."
+    {"id": "AC1", "description": "Reject invalid workflow DAGs and discover ready tasks deterministically.", "status": "pass", "evidence": ["internal/workflow/graph.go", "internal/workflow/graph_test.go"]},
+    {"id": "AC2", "description": "Persist versioned task state and replay immutable execution events.", "status": "pass", "evidence": ["internal/store/schema.sql", "internal/workflow/replay.go", "internal/workflow/replay_test.go"]},
+    {"id": "AC3", "description": "Coordinate workers with leases, heartbeats, fencing tokens, retries, and idempotent completion.", "status": "pass", "evidence": ["internal/store/postgres.go", "internal/store/postgres_test.go", "internal/store/memory_test.go"]},
+    {"id": "AC4", "description": "Exercise multiple worker and scheduler processes with failure recovery evidence.", "status": "pass", "evidence": ["reports/integration/2026-12-17-local-multiprocess.md", "examples/recovery-fan-in.json"]},
+    {"id": "AC5", "description": "Provide reproducible tests, benchmarks, security scans, documentation, and release evidence.", "status": "pass", "evidence": ["reports/benchmarks/2026-12-17.md", "reports/review/2026-12-17-independent-review.md", "docs/threat-model.md"]}
   ],
   "evidence": {
     "acceptance": {"status": "pass", "path": "README.md; docs/architecture.md", "result": "Core DAG, state, lease, recovery, API, and process-level acceptance evidence recorded."},
-    "reference_analysis": {"status": "pass", "path": "references/REFERENCE_ANALYSIS.md", "result": "Vault references and required alternatives compared with differentiation matrix."},
-    "license_review": {"status": "pass", "path": "references/LICENSE_REVIEW.md", "result": "Upstream licenses and no-copy provenance recorded."},
-    "dependencies": {"status": "pass", "path": "go.mod; go.sum", "result": "Pinned pgx dependency graph resolved; Trivy and govulncheck clean."},
-    "tests": {"status": "pass", "path": "internal/*/*_test.go", "result": "go test and race tests pass; PostgreSQL fencing integration passes when PROJECT006_DATABASE_URL is configured."},
-    "security": {"status": "pass", "path": "docs/threat-model.md; .github/workflows/ci.yml", "result": "Gitleaks, Semgrep, Trivy, and govulncheck pass; deployment limitations remain documented."},
-    "benchmarks": {"status": "pass", "path": "reports/benchmarks/2026-12-17.md", "result": "DAG validation and in-memory claim microbenchmarks recorded with hardware and limitations."},
-    "review": {"status": "pass", "path": "reports/review/2026-12-17-independent-review.md", "result": "Delegated read-only review findings were reproduced and remediated; regression, PostgreSQL, race, vet, and security gates passed."},
-    "documentation": {"status": "pass", "path": "README.md; docs/; reports/resume-evidence.md", "result": "Architecture, security, recovery, interview, benchmark, and resume evidence documented."},
-    "ci": {"status": "pass", "path": ".github/workflows/ci.yml", "result": "Least-privilege CI with SHA-pinned actions, Go checks, race tests, fault trial, and secret scan."},
-    "domain_validation": {"status": "pass", "path": "reports/integration/2026-12-17-local-multiprocess.md; reports/fault-trials/2026-12-17-seed-20261217.md", "result": "Separate-process PostgreSQL recovery and seeded offline fault evidence recorded."}
+    "reference_analysis": {"status": "pass", "path": "references/REFERENCE_ANALYSIS.md", "evidence": ["references/REFERENCE_ANALYSIS.md"], "result": "Vault references and required alternatives compared with differentiation matrix."},
+    "license_review": {"status": "pass", "path": "references/LICENSE_REVIEW.md", "evidence": ["references/LICENSE_REVIEW.md", "LICENSE"], "result": "Upstream licenses and no-copy provenance recorded."},
+    "dependencies": {"status": "pass", "path": "go.mod; go.sum", "evidence": ["go.mod", "go.sum"], "result": "Pinned pgx dependency graph resolved; Trivy and govulncheck clean."},
+    "tests": {"status": "pass", "path": "internal/*/*_test.go", "evidence": ["internal/workflow/graph_test.go", "internal/store/memory_test.go", "internal/store/postgres_test.go", "internal/api/server_test.go"], "result": "go test and race tests pass; PostgreSQL fencing, idempotency, and immutable-definition integration passes when PROJECT006_DATABASE_URL is configured."},
+    "security": {"status": "pass", "path": "docs/threat-model.md; .github/workflows/ci.yml", "evidence": ["docs/threat-model.md", ".github/workflows/ci.yml", "Dockerfile"], "result": "Gitleaks, Semgrep, Trivy, and govulncheck pass; deployment limitations remain documented."},
+    "benchmarks": {"status": "pass", "path": "reports/benchmarks/2026-12-17.md", "evidence": ["reports/benchmarks/2026-12-17.md", "internal/workflow/benchmark_test.go", "internal/store/claim_bench_test.go"], "result": "DAG validation and in-memory claim microbenchmarks recorded with hardware and limitations."},
+    "review": {"status": "pass", "path": "reports/review/2026-12-17-independent-review.md", "evidence": ["reports/review/2026-12-17-independent-review.md"], "result": "Delegated read-only review findings were reproduced and remediated; regression, PostgreSQL, race, vet, and security gates passed."},
+    "documentation": {"status": "pass", "path": "README.md; docs/; reports/resume-evidence.md", "evidence": ["README.md", "docs/architecture.md", "docs/threat-model.md", "docs/interview-notes.md", "reports/resume-evidence.md"], "result": "Architecture, security, recovery, interview, benchmark, and resume evidence documented."},
+    "ci": {"status": "pass", "path": ".github/workflows/ci.yml", "evidence": [".github/workflows/ci.yml", "docker-compose.yml"], "result": "Least-privilege CI with SHA-pinned actions, Go checks, race tests, fault trial, and secret scan."},
+    "domain_validation": {"status": "pass", "path": "reports/integration/2026-12-17-local-multiprocess.md; reports/fault-trials/2026-12-17-seed-20261217.md", "evidence": ["reports/integration/2026-12-17-local-multiprocess.md", "reports/fault-trials/2026-12-17-seed-20261217.md", "examples/recovery-fan-in.json"], "result": "Separate-process PostgreSQL recovery and seeded offline fault evidence recorded."}
   },
   "critical_findings": [],
   "publication_approval": {"status": "pending", "basis": "Standing authorization applies only after the exact release passes the publication gate."}
